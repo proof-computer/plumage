@@ -1,6 +1,6 @@
 {
   "schema": "proof.liskov.application-manifest",
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "applicationId": "plumage",
   "metadata": {
     "description": "Two plumage peers on the pinned Qwen3.5-4B model, on phones pinned for inbound IPv6 so the peers can reach each other. Spend caps are Planetarium's.",
@@ -35,7 +35,7 @@
     "mode": "continuous"
   },
   "deployment": {
-    "jobs": 2,
+    "jobs": 6,
     "schedule": {
       "duration": "2h",
       "phasing": {
@@ -45,7 +45,7 @@
     },
     "spend": {
       "unit": "service_credit_micros",
-      "perJob": "1200000",
+      "perJob": "200000",
       "rate": {
         "amount": "6000000",
         "window": "1d"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the committed V5 policy draft to one built release.
+"""Bind the committed V6 policy to one built release.
 
 Writes `release.artifact.digest` and the five literal payload variables
 `plumage launch` reads. Every value comes from the payload workflow's
@@ -86,8 +86,8 @@ def assert_filled(document):
 
 
 def fill(document, artifact_digest, identity):
-    if document.get('schema') != 'proof.liskov.application-manifest' or document.get('schemaVersion') != 5:
-        raise ValueError('only the retained V5 manifest pair is filled')
+    if document.get('schema') != 'proof.liskov.application-manifest' or document.get('schemaVersion') != 6:
+        raise ValueError('only the committed V6 manifest is filled')
     release = document.setdefault('release', {})
     if release.get('mode') != 'pinned':
         raise ValueError('the draft must already be a pinned release')
@@ -121,7 +121,7 @@ def fill(document, artifact_digest, identity):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--file', type=Path, default=Path('.liskov/plumage.v5.json'))
+    parser.add_argument('--file', type=Path, default=Path('.liskov/plumage.v6.json'))
     parser.add_argument('--out', type=Path, help='write here instead of in place')
     parser.add_argument('--artifact-digest', type=digest, required=True, help='finalized runtime-image bootstrap digest')
     parser.add_argument('--payload-identity', type=Path, help='payload-identity.json from the payload workflow (single or multi-part)')
