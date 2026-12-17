@@ -23,14 +23,15 @@ documentation and delivery; this file governs local conventions.
 - `.github/workflows/ci.yml`: the local checks repeated on GitHub, on x86_64
   and native AArch64. It also compiles the payload scripts and runs
   `scripts/test-package-acurast.py`.
-- `.github/workflows/plumage-runtime-image.yml`: dispatch-only image build.
-  It does not publish the policy.
+- `.github/workflows/plumage-runtime-image.yml`: the image build, on every
+  push to `main` that changes the launcher or `.liskov/plumage.v6.json`, and
+  on dispatch. It does not publish the policy; it prints the publish command.
+  `.liskov/plumage.v6.json` is its build input and the published policy.
 - `.github/workflows/plumage-payload.yml`: dispatch-only payload build and
   no-spend pin.
 - `scripts/`: the payload packer, its test, the inference-server build and
-  the V5 release filler.
-- `.liskov/`: the source manifest, the unpublished policy draft and the
-  launcher field allowlist.
+  the payload filler for the V6 source release.
+- `.liskov/`: the V6 source-release policy and the launcher field allowlist.
 
 ## Rules
 

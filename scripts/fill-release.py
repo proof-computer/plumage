@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Bind the committed V6 policy to one built release.
+"""Bind the committed V6 source release to one pinned payload.
 
-Writes `release.artifact.digest` and the five literal payload variables
-`plumage launch` reads. Every value comes from the payload workflow's
-`payload-identity.json` or from the three single-part arguments. Nothing
-is fetched, guessed or published. The script refuses to write a file that
-still has the all-zero digest or an empty payload variable.
+`.liskov/plumage.v6.json` is a source release: the runtime-image workflow
+builds the launcher from it and the same document is the published policy,
+so it never holds an artifact digest. This script writes only the five
+literal payload variables `plumage launch` reads, from the payload
+workflow's `payload-identity.json` or from the three single-part arguments.
+Nothing is fetched, guessed or published. It refuses a document that is not
+a V6 source release, a connector payload the policy does not deliver a token
+for, and a result with an empty payload variable. Commit the result; the
+next image build on `main` carries it.
 """
 import argparse
 import json
@@ -22,15 +26,8 @@ VARIABLES = (
     'LISKOV_PLUMAGE_PAYLOAD_PART_BYTES',
 )
 CONNECTOR_TOKEN_ENV = 'LISKOV_PLUMAGE_CLOUDFLARED_TOKEN'
-ZERO_DIGEST = 'sha256:' + ('0' * 64)
 MAX_PAYLOAD_BYTES = 1024 * 1024 * 1024
 MAX_PARTS = 64
-
-
-def digest(value):
-    if not re.fullmatch(r'sha256:[0-9a-f]{64}', value):
-        raise argparse.ArgumentTypeError('artifact digest must be sha256: plus 64 lowercase hex digits')
-    return value
 
 
 def hex64(value):
@@ -75,9 +72,6 @@ def identity_from_file(path):
 
 
 def assert_filled(document):
-    artifact = document.get('release', {}).get('artifact', {}).get('digest', '')
-    if artifact == ZERO_DIGEST:
-        raise ValueError('refusing to write a policy that still has the all-zero artifact digest')
     values = {item.get('name'): item.get('value') for item in document.get('configuration', {}).get('variables', [])}
     for name in VARIABLES:
         value = values.get(name)
@@ -85,13 +79,15 @@ def assert_filled(document):
             raise ValueError(f'refusing to write a policy that still has an empty payload variable ({name})')
 
 
-def fill(document, artifact_digest, identity):
+def require_source_release(document):
     if document.get('schema') != 'proof.liskov.application-manifest' or document.get('schemaVersion') != 6:
         raise ValueError('only the committed V6 manifest is filled')
-    release = document.setdefault('release', {})
-    if release.get('mode') != 'pinned':
-        raise ValueError('the draft must already be a pinned release')
-    release['artifact'] = {'digest': artifact_digest}
+    if document.get('release') != {'mode': 'source'}:
+        raise ValueError('the policy must be a source release: release is exactly {"mode": "source"}')
+
+
+def fill(document, identity):
+    require_source_release(document)
     # A payload that starts the connector refuses to launch without its token,
     # so the policy must already deliver it. The secret id is the owner's to
     # choose; this script never writes one.
@@ -123,7 +119,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--file', type=Path, default=Path('.liskov/plumage.v6.json'))
     parser.add_argument('--out', type=Path, help='write here instead of in place')
-    parser.add_argument('--artifact-digest', type=digest, required=True, help='finalized runtime-image bootstrap digest')
     parser.add_argument('--payload-identity', type=Path, help='payload-identity.json from the payload workflow (single or multi-part)')
     parser.add_argument('--payload-url', help='single-part alternative to --payload-identity')
     parser.add_argument('--payload-sha256')
@@ -139,12 +134,12 @@ def main():
             identity = {'sha256': whole['sha256'], 'bytes': whole['bytes'], 'parts': [whole], 'connector': False}
         else:
             raise ValueError('pass --payload-identity FILE or all of --payload-url, --payload-sha256, --payload-bytes')
-        document = fill(json.loads(args.file.read_text()), args.artifact_digest, identity)
+        document = fill(json.loads(args.file.read_text()), identity)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(str(error))
     out = args.out or args.file
     out.write_text(json.dumps(document, indent=2) + '\n')
-    print(json.dumps({'written': str(out), 'artifact': args.artifact_digest, 'payload': {'sha256': identity['sha256'], 'bytes': identity['bytes'], 'parts': len(identity['parts'])}}))
+    print(json.dumps({'written': str(out), 'payload': {'sha256': identity['sha256'], 'bytes': identity['bytes'], 'parts': len(identity['parts'])}}))
     return 0
 
 
