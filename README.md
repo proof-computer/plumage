@@ -156,13 +156,19 @@ Run `python3 scripts/check-un-observances.py` first. It exits 1 on drift; then
 run it with `--write` and land the refreshed `assets/un-observances.json`
 through a pull request before building the payload.
 
-Dispatch both workflows on `main` after the Application exists. Nothing in
-this repository publishes a policy, creates a secret, or opens a tunnel.
+`.liskov/plumage.v6.json` is a V6 source release: one committed document is
+both the runtime-image build input and the published policy, so it never holds
+an artifact digest. Nothing in this repository publishes a policy, creates a
+secret, or opens a tunnel.
 
-`.github/workflows/plumage-runtime-image.yml` bakes `plumage launch` into
-the debian-trixie rootfs and uploads it against
-`.liskov/plumage.source.v5.json`. The image carries no model and no payload.
-Its evidence job prints the artifact digest.
+`.github/workflows/plumage-runtime-image.yml` runs on every push to `main`
+that changes the launcher build or `.liskov/plumage.v6.json`, and on dispatch.
+It bakes `plumage launch` into the debian-trixie rootfs and uploads it against
+`.liskov/plumage.v6.json`. The image carries no model and no payload. Its
+evidence job prints the build's evidence and the one publish command. Until
+Liskov's workflow publish route (ADR-0333) ships, a person runs that command,
+first with `--dry-run` in place of `--yes`, after filling in the active pointer
+version.
 
 `.github/workflows/plumage-payload.yml` builds the ARM peer with
 `LISKOV_PLUMAGE_BUILD_COMMIT` set to that commit, builds the pinned
@@ -174,16 +180,16 @@ file `Qwen3.5-4B-Q4_K_M.gguf` at revision
 Apache-2.0, pinned on 2026-10-28. The workflow pins the archive in parts
 and writes `payload-identity.json` (`plumage.payload-identity.v1`).
 
-`.liskov/plumage.v6.json` is the published V6 policy: six jobs at $0.20 each. It names one build by its
-artifact digest and five payload variables. Bind a new build with:
+The policy runs six jobs at $0.20 each and names the payload by five
+literal variables. Bind a new payload with:
 
 ```sh
-python3 scripts/fill-release.py \
-  --artifact-digest sha256:<runtime image bootstrap digest> \
-  --payload-identity payload-identity.json
+python3 scripts/fill-release.py --payload-identity payload-identity.json
 ```
 
-The script refuses a result that still has the all-zero digest or an empty
+and land the changed `.liskov/plumage.v6.json` on `main` through a pull
+request; that push builds the image the policy is published with. The script
+refuses a document that is not a V6 source release and a result with an empty
 payload variable. Creating the secrets, the tunnel, the source binding and
 publishing stay with the owner. The spend caps are Planetarium's.
 

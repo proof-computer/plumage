@@ -12,10 +12,7 @@
     ]
   },
   "release": {
-    "mode": "pinned",
-    "artifact": {
-      "digest": "sha256:ed57d35263e1b07761a7234a8b72a860f9a063af3c64a47b58ed23d58fa69047"
-    }
+    "mode": "source"
   },
   "runtime": {
     "kind": "native_image",

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -206,6 +207,9 @@ class PackageTests(unittest.TestCase):
 
 
 class ReleaseBindingTests(unittest.TestCase):
+    policy_path = Path(__file__).resolve().parents[1] / '.liskov' / 'plumage.v6.json'
+    script = Path(__file__).resolve().with_name('fill-release.py')
+
     def identity(self, root, connector):
         path = root / 'payload-identity.json'
         path.write_text(json.dumps({
@@ -217,97 +221,200 @@ class ReleaseBindingTests(unittest.TestCase):
         }))
         return release.identity_from_file(path)
 
-    def test_fill_writes_five_variables_and_refuses_the_unfilled_draft(self):
-        draft_path = Path(__file__).resolve().parents[1] / '.liskov' / 'plumage.v6.json'
-        draft = json.loads(draft_path.read_text())
-        release.assert_filled(draft)
+    def policy(self):
+        return json.loads(self.policy_path.read_text())
+
+    def test_fill_writes_only_the_five_payload_variables_of_the_source_release(self):
+        policy = self.policy()
+        release.require_source_release(policy)
+        release.assert_filled(policy)
+        with tempfile.TemporaryDirectory() as temp:
+            identity = self.identity(Path(temp), {'token_env': 'LISKOV_PLUMAGE_CLOUDFLARED_TOKEN'})
+            filled = release.fill(self.policy(), identity)
+        self.assertEqual(filled['release'], {'mode': 'source'})
+        values = {item['name']: item['value'] for item in filled['configuration']['variables']}
+        self.assertEqual(values['LISKOV_PLUMAGE_HOME'], '/app')
+        self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_URL'], 'https://gateway.example/ipfs/one https://gateway.example/ipfs/two')
+        self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_SHA256'], 'a' * 64)
+        self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_BYTES'], '7')
+        self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_PART_SHA256'], f"{'b' * 64} {'c' * 64}")
+        self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_PART_BYTES'], '3 4')
+        self.assertEqual(filled['configuration']['secrets'], policy['configuration']['secrets'])
+        for key in policy:
+            if key != 'configuration':
+                self.assertEqual(filled[key], policy[key], key)
+        self.assertEqual(len(release.VARIABLES), 5)
+
+    def test_fill_refuses_a_pinned_or_v5_document_an_undelivered_connector_and_an_empty_variable(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             identity = self.identity(root, {'token_env': 'LISKOV_PLUMAGE_CLOUDFLARED_TOKEN'})
-            with self.assertRaisesRegex(ValueError, 'all-zero'):
-                release.fill(json.loads(json.dumps(draft)), release.ZERO_DIGEST, identity)
-            filled = release.fill(json.loads(json.dumps(draft)), 'sha256:' + 'f' * 64, identity)
-            values = {item['name']: item['value'] for item in filled['configuration']['variables']}
-            self.assertEqual(values['LISKOV_PLUMAGE_HOME'], '/app')
-            self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_URL'], 'https://gateway.example/ipfs/one https://gateway.example/ipfs/two')
-            self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_SHA256'], 'a' * 64)
-            self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_BYTES'], '7')
-            self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_PART_SHA256'], f"{'b' * 64} {'c' * 64}")
-            self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_PART_BYTES'], '3 4')
-            self.assertEqual(filled['configuration']['secrets'], draft['configuration']['secrets'])
-            bare = {'schema': 'proof.liskov.application-manifest', 'schemaVersion': 6, 'release': {'mode': 'pinned'},
+            for bad in ({'mode': 'pinned', 'artifact': {'digest': 'sha256:' + 'f' * 64}},
+                        {'mode': 'source', 'artifact': {'digest': 'sha256:' + 'f' * 64}}):
+                document = self.policy()
+                document['release'] = bad
+                with self.assertRaisesRegex(ValueError, 'source release'):
+                    release.fill(document, identity)
+            document = self.policy()
+            document['schemaVersion'] = 5
+            with self.assertRaisesRegex(ValueError, 'V6'):
+                release.fill(document, identity)
+            bare = {'schema': 'proof.liskov.application-manifest', 'schemaVersion': 6, 'release': {'mode': 'source'},
                     'configuration': {'variables': [], 'secrets': []}}
             with self.assertRaisesRegex(ValueError, 'declare a secret'):
-                release.fill(json.loads(json.dumps(bare)), 'sha256:' + 'f' * 64, identity)
+                release.fill(bare, identity)
             with self.assertRaisesRegex(ValueError, 'unknown connector'):
                 self.identity(root, {'token_env': 'TUNNEL_TOKEN'})
+        document = self.policy()
+        for item in document['configuration']['variables']:
+            if item['name'] == 'LISKOV_PLUMAGE_PAYLOAD_SHA256':
+                item['value'] = ' '
+        with self.assertRaisesRegex(ValueError, 'empty payload variable'):
+            release.assert_filled(document)
+
+    def test_cli_binds_a_payload_without_a_digest_and_leaves_a_refused_file_unchanged(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
             self.identity(root, {'token_env': 'LISKOV_PLUMAGE_CLOUDFLARED_TOKEN'})
+            identity_path = str(root / 'payload-identity.json')
             copy = root / 'plumage.v6.json'
-            copy.write_text(draft_path.read_text())
+            copy.write_text(self.policy_path.read_text())
             before = copy.read_text()
-            script = Path(__file__).resolve().with_name('fill-release.py')
+            digest_flag = subprocess.run(
+                [sys.executable, str(self.script), '--file', str(copy), '--artifact-digest', 'sha256:' + 'ab' * 32,
+                 '--payload-identity', identity_path],
+                capture_output=True, text=True)
+            self.assertNotEqual(digest_flag.returncode, 0)
+            self.assertEqual(copy.read_text(), before)
+            pinned = root / 'pinned.json'
+            document = self.policy()
+            document['release'] = {'mode': 'pinned', 'artifact': {'digest': 'sha256:' + 'ab' * 32}}
+            pinned.write_text(json.dumps(document, indent=2) + '\n')
+            pinned_before = pinned.read_text()
             refused = subprocess.run(
-                [sys.executable, str(script), '--file', str(copy), '--artifact-digest', release.ZERO_DIGEST,
-                 '--payload-identity', str(root / 'payload-identity.json')],
+                [sys.executable, str(self.script), '--file', str(pinned), '--payload-identity', identity_path],
                 capture_output=True, text=True)
             self.assertNotEqual(refused.returncode, 0)
-            self.assertEqual(copy.read_text(), before)
+            self.assertIn('source release', refused.stderr)
+            self.assertEqual(pinned.read_text(), pinned_before)
             out = root / 'filled.json'
             bound = subprocess.run(
-                [sys.executable, str(script), '--file', str(copy), '--out', str(out),
-                 '--artifact-digest', 'sha256:' + 'ab' * 32, '--payload-identity', str(root / 'payload-identity.json')],
+                [sys.executable, str(self.script), '--file', str(copy), '--out', str(out), '--payload-identity', identity_path],
                 capture_output=True, text=True)
             self.assertEqual(bound.returncode, 0, bound.stderr)
+            self.assertEqual(copy.read_text(), before)
             written = json.loads(out.read_text())
+            self.assertEqual(written['release'], {'mode': 'source'})
+            self.assertEqual(out.read_text(), json.dumps(written, indent=2) + '\n')
             written_values = {item['name']: item['value'] for item in written['configuration']['variables']}
             self.assertEqual(written_values['LISKOV_PLUMAGE_PAYLOAD_BYTES'], '7')
-            self.assertEqual(len(release.VARIABLES), 5)
+            single = subprocess.run(
+                [sys.executable, str(self.script), '--file', str(copy), '--out', str(root / 'single.json'),
+                 '--payload-url', 'https://gateway.example/ipfs/whole', '--payload-sha256', 'd' * 64, '--payload-bytes', '9'],
+                capture_output=True, text=True)
+            self.assertEqual(single.returncode, 0, single.stderr)
+            single_values = {item['name']: item['value'] for item in json.loads((root / 'single.json').read_text())['configuration']['variables']}
+            self.assertEqual(single_values['LISKOV_PLUMAGE_PAYLOAD_PART_SHA256'], 'd' * 64)
+            self.assertEqual(single_values['LISKOV_PLUMAGE_PAYLOAD_PART_BYTES'], '9')
 
 
 class BuildDocumentTests(unittest.TestCase):
+    """One committed V6 document is both the image build input and the published policy."""
     root = Path(__file__).resolve().parent.parent
+    workflow_path = root / '.github' / 'workflows' / 'plumage-runtime-image.yml'
 
     def document(self, name):
         return json.loads((self.root / '.liskov' / name).read_text())
 
-    def test_build_document_is_a_source_release_with_the_policy_runtime(self):
-        build = self.document('plumage.source.v5.json')
-        published = self.document('plumage.v6.json')
-        self.assertEqual(build['release'], {'mode': 'source'})
-        self.assertEqual(published['release']['mode'], 'pinned')
-        self.assertRegex(published['release']['artifact']['digest'], r'^sha256:[0-9a-f]{64}$')
-        self.assertNotEqual(published['release']['artifact']['digest'], release.ZERO_DIGEST)
-        self.assertEqual(build['applicationId'], published['applicationId'])
-        self.assertEqual(build['applicationId'], 'plumage')
-        self.assertEqual(build['runtime'], published['runtime'])
-        self.assertEqual(build['runtime']['entrypoint'], {'executable': '/usr/local/bin/plumage', 'args': ['launch']})
-        self.assertEqual(published['deployment']['jobs'], 6)
-        self.assertEqual(published['deployment']['schedule']['duration'], '2h')
-        self.assertEqual(published['deployment']['spend'], {
+    def test_policy_is_the_v6_source_release_and_no_v5_build_document_remains(self):
+        self.assertEqual(sorted(path.name for path in (self.root / '.liskov').glob('*.json')),
+                         ['image-launcher-fields.json', 'plumage.v6.json'])
+        policy = self.document('plumage.v6.json')
+        self.assertEqual(policy['schema'], 'proof.liskov.application-manifest')
+        self.assertEqual(policy['schemaVersion'], 6)
+        self.assertEqual(policy['release'], {'mode': 'source'})
+        self.assertEqual(policy['applicationId'], 'plumage')
+        self.assertEqual(policy['runtime']['entrypoint'], {'executable': '/usr/local/bin/plumage', 'args': ['launch']})
+        self.assertEqual(policy['deployment']['jobs'], 6)
+        self.assertEqual(policy['deployment']['schedule']['duration'], '2h')
+        self.assertEqual(policy['deployment']['spend'], {
             'unit': 'service_credit_micros', 'perJob': '200000',
             'rate': {'amount': '6000000', 'window': '1d'},
         })
-        self.assertEqual(build['deployment']['spend']['perJob'], '1200000')
-        self.assertEqual(published['deployment']['placement']['minimums'], {'memory': '8GiB', 'storage': '8GiB'})
-        selection = published['deployment']['placement']['processorSelection']
+        self.assertEqual(policy['deployment']['placement']['minimums'], {'memory': '8GiB', 'storage': '8GiB'})
+        selection = policy['deployment']['placement']['processorSelection']
         self.assertEqual(selection['mode'], 'exact')
-        self.assertGreater(len(set(selection['processorIds'])), published['deployment']['jobs'])
-        self.assertTrue(published['observability']['logs']['enabled'])
-        self.assertEqual(published['access']['ssh']['provider']['kind'], 'liskov_managed')
-        names = [item['name'] for item in published['configuration']['variables']]
+        self.assertEqual(len(selection['processorIds']), 19)
+        self.assertEqual(len(set(selection['processorIds'])), 19)
+        self.assertTrue(policy['observability']['logs']['enabled'])
+        self.assertEqual(policy['access']['ssh']['provider']['kind'], 'liskov_managed')
+        names = [item['name'] for item in policy['configuration']['variables']]
         self.assertEqual(names, ['LISKOV_PLUMAGE_HOME', *release.VARIABLES])
-        for item in published['configuration']['variables'][1:]:
+        for item in policy['configuration']['variables'][1:]:
             self.assertTrue(item['value'], item['name'])
 
-    def test_image_workflow_uploads_the_build_document(self):
-        workflow = (self.root / '.github' / 'workflows' / 'plumage-runtime-image.yml').read_text()
+    def test_image_workflow_builds_the_policy_on_every_push_to_main(self):
+        workflow = self.workflow_path.read_text()
         self.assertIn('cargo-runtime-image.yml@v2', workflow)
         self.assertIn('application-id: plumage', workflow)
-        self.assertIn('manifest-path: .liskov/plumage.source.v5.json', workflow)
+        self.assertIn('manifest-path: .liskov/plumage.v6.json', workflow)
+        self.assertNotIn('source.v5', workflow)
         self.assertIn('binary-name: plumage', workflow)
         self.assertIn('install-path: /usr/local/bin/plumage', workflow)
         self.assertIn('base-image-sha256: 0639e88db6b46cef6091acafe35dfb1b59c5e354463d969f1a9509451d118377', workflow)
         self.assertNotIn('secrets.', workflow)
+        self.assertIn('\non:\n  push:\n    branches: [main]\n    paths:\n', workflow)
+        self.assertIn('\n  workflow_dispatch:\n', workflow)
+        for path in ('src/**', 'assets/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
+                     '.liskov/plumage.v6.json', '.github/workflows/plumage-runtime-image.yml'):
+            self.assertIn(f'\n      - {path}\n', workflow)
+        self.assertIn('\nconcurrency:\n  group: ${{ github.workflow }}\n  cancel-in-progress: false\n', workflow)
+
+    def evidence_script(self):
+        workflow = self.workflow_path.read_text()
+        body = workflow.split("Print the build's publication evidence and publish command\n        run: |\n", 1)[1]
+        lines = []
+        for line in body.splitlines():
+            if line.strip() and not line.startswith(' ' * 10):
+                break
+            lines.append(line)
+        return textwrap.dedent('\n'.join(lines))
+
+    def test_evidence_job_prints_the_one_publish_command_from_the_build_outputs(self):
+        script = self.evidence_script()
+        self.assertNotIn('${{', script)
+        outputs = {
+            'LISKOV_PLUMAGE_MANIFEST_PATH': '.liskov/plumage.v6.json',
+            'LISKOV_PLUMAGE_ARTIFACT_DIGEST': 'sha256:' + 'ab' * 32,
+            'LISKOV_PLUMAGE_SOURCE_REPOSITORY': 'proof-computer/plumage',
+            'LISKOV_PLUMAGE_SOURCE_REF': 'refs/heads/main',
+            'LISKOV_PLUMAGE_SOURCE_COMMIT': 'c' * 40,
+            'LISKOV_PLUMAGE_SOURCE_WORKFLOW_IDENTITY': 'proof-computer/plumage/.github/workflows/plumage-runtime-image.yml@refs/heads/main',
+            'LISKOV_PLUMAGE_BINDING_REVISION': '4',
+            'LISKOV_PLUMAGE_REVOCATION_EPOCH': '1',
+        }
+        expected = (
+            'proof liskov application policy publish plumage --file .liskov/plumage.v6.json'
+            f" --artifact-digest sha256:{'ab' * 32} --binding-revision 4 --revocation-epoch 1"
+            f" --source-ref refs/heads/main --source-commit {'c' * 40}"
+            ' --workflow-identity proof-computer/plumage/.github/workflows/plumage-runtime-image.yml@refs/heads/main'
+            ' --expected-pointer-version <current> --yes'
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            summary = Path(temp) / 'summary.md'
+            env = dict(os.environ, GITHUB_STEP_SUMMARY=str(summary), **outputs)
+            printed = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True, text=True)
+            self.assertEqual(printed.returncode, 0, printed.stderr)
+            self.assertEqual(printed.stdout.strip(), expected)
+            text = summary.read_text()
+            self.assertIn(f'```sh\n{expected}\n```', text)
+            self.assertIn('--dry-run', text)
+            self.assertIn('Nothing was published', text)
+            summary.write_text('')
+            env['LISKOV_PLUMAGE_BINDING_REVISION'] = ''
+            missing = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True, text=True)
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertNotIn('policy publish', summary.read_text())
 
 
 if __name__ == '__main__':

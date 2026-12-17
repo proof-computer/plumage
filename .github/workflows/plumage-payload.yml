@@ -1,7 +1,7 @@
 name: Build and pin plumage payload
 # Builds the ARM peer and the pinned CPU-only inference server, packs them with
 # `scripts/package-acurast.py` into the deterministic payload archive, pins
-# the exact bytes through the no-spend IPFS path and prints the values the V5
+# the exact bytes through the no-spend IPFS path and prints the values the V6
 # policy needs: part URLs, part digests and sizes, and the whole archive's
 # SHA-256 and byte size. The proxy accepts only a few megabytes per upload, so
 # the archive is pinned as ordered parts the launcher reassembles. No model
@@ -221,11 +221,13 @@ jobs:
           {
             echo '## Plumage payload'
             echo
-            echo "Archive \`${LISKOV_PLUMAGE_SHA256}\` (${LISKOV_PLUMAGE_BYTES} bytes) pinned as ${#parts[@]} part(s). Download \`payload-identity.json\` from this run's artifact and bind it with:"
+            echo "Archive \`${LISKOV_PLUMAGE_SHA256}\` (${LISKOV_PLUMAGE_BYTES} bytes) pinned as ${#parts[@]} part(s). Download \`payload-identity.json\` from this run's artifact and bind it into the source release with:"
             echo
             echo '```sh'
-            echo "python3 scripts/fill-release.py --payload-identity payload-identity.json --artifact-digest sha256:<runtime image bootstrap digest>"
+            echo "python3 scripts/fill-release.py --payload-identity payload-identity.json"
             echo '```'
+            echo
+            echo "Land the changed \`.liskov/plumage.v6.json\` on \`main\` through a pull request. That push builds the runtime image, whose run prints the publish command."
             if [ "$LISKOV_PLUMAGE_CLOUDFLARED" = "true" ]; then
               echo
               echo "This payload starts cloudflared ${LISKOV_PLUMAGE_CLOUDFLARED_VERSION}. It refuses to start unless the policy delivers \`LISKOV_PLUMAGE_CLOUDFLARED_TOKEN\` as a secret."
