@@ -224,7 +224,7 @@ jobs:
             echo "Archive \`${LISKOV_PLUMAGE_SHA256}\` (${LISKOV_PLUMAGE_BYTES} bytes) pinned as ${#parts[@]} part(s). Download \`payload-identity.json\` from this run's artifact and bind it with:"
             echo
             echo '```sh'
-            echo "python3 scripts/fill-v5-release.py --payload-identity payload-identity.json --artifact-digest sha256:<runtime image bootstrap digest>"
+            echo "python3 scripts/fill-release.py --payload-identity payload-identity.json --artifact-digest sha256:<runtime image bootstrap digest>"
             echo '```'
             if [ "$LISKOV_PLUMAGE_CLOUDFLARED" = "true" ]; then
               echo

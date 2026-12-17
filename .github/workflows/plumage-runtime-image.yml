@@ -7,7 +7,7 @@ name: Build plumage runtime image
 # The image carries no model, server or payload bytes; `plumage launch`
 # fetches the pinned payload named by the V5 policy variables at job start.
 # The `evidence` job prints the build's publication evidence; its
-# `artifact-digest` is what `.liskov/plumage.v5.json` pins.
+# `artifact-digest` is what `.liskov/plumage.v6.json` pins.
 on:
   workflow_dispatch:
 permissions:

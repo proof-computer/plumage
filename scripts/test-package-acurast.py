@@ -15,7 +15,7 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location('package', Path(__file__).with_name('package-acurast.py'))
 package = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(package)
-spec = importlib.util.spec_from_file_location('release', Path(__file__).with_name('fill-v5-release.py'))
+spec = importlib.util.spec_from_file_location('release', Path(__file__).with_name('fill-release.py'))
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 
@@ -218,7 +218,7 @@ class ReleaseBindingTests(unittest.TestCase):
         return release.identity_from_file(path)
 
     def test_fill_writes_five_variables_and_refuses_the_unfilled_draft(self):
-        draft_path = Path(__file__).resolve().parents[1] / '.liskov' / 'plumage.v5.json'
+        draft_path = Path(__file__).resolve().parents[1] / '.liskov' / 'plumage.v6.json'
         draft = json.loads(draft_path.read_text())
         release.assert_filled(draft)
         with tempfile.TemporaryDirectory() as temp:
@@ -235,17 +235,17 @@ class ReleaseBindingTests(unittest.TestCase):
             self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_PART_SHA256'], f"{'b' * 64} {'c' * 64}")
             self.assertEqual(values['LISKOV_PLUMAGE_PAYLOAD_PART_BYTES'], '3 4')
             self.assertEqual(filled['configuration']['secrets'], draft['configuration']['secrets'])
-            bare = {'schema': 'proof.liskov.application-manifest', 'schemaVersion': 5, 'release': {'mode': 'pinned'},
+            bare = {'schema': 'proof.liskov.application-manifest', 'schemaVersion': 6, 'release': {'mode': 'pinned'},
                     'configuration': {'variables': [], 'secrets': []}}
             with self.assertRaisesRegex(ValueError, 'declare a secret'):
                 release.fill(json.loads(json.dumps(bare)), 'sha256:' + 'f' * 64, identity)
             with self.assertRaisesRegex(ValueError, 'unknown connector'):
                 self.identity(root, {'token_env': 'TUNNEL_TOKEN'})
             self.identity(root, {'token_env': 'LISKOV_PLUMAGE_CLOUDFLARED_TOKEN'})
-            copy = root / 'plumage.v5.json'
+            copy = root / 'plumage.v6.json'
             copy.write_text(draft_path.read_text())
             before = copy.read_text()
-            script = Path(__file__).resolve().with_name('fill-v5-release.py')
+            script = Path(__file__).resolve().with_name('fill-release.py')
             refused = subprocess.run(
                 [sys.executable, str(script), '--file', str(copy), '--artifact-digest', release.ZERO_DIGEST,
                  '--payload-identity', str(root / 'payload-identity.json')],
@@ -272,7 +272,7 @@ class BuildDocumentTests(unittest.TestCase):
 
     def test_build_document_is_a_source_release_with_the_policy_runtime(self):
         build = self.document('plumage.source.v5.json')
-        published = self.document('plumage.v5.json')
+        published = self.document('plumage.v6.json')
         self.assertEqual(build['release'], {'mode': 'source'})
         self.assertEqual(published['release']['mode'], 'pinned')
         self.assertRegex(published['release']['artifact']['digest'], r'^sha256:[0-9a-f]{64}$')
@@ -281,10 +281,10 @@ class BuildDocumentTests(unittest.TestCase):
         self.assertEqual(build['applicationId'], 'plumage')
         self.assertEqual(build['runtime'], published['runtime'])
         self.assertEqual(build['runtime']['entrypoint'], {'executable': '/usr/local/bin/plumage', 'args': ['launch']})
-        self.assertEqual(published['deployment']['jobs'], 2)
+        self.assertEqual(published['deployment']['jobs'], 6)
         self.assertEqual(published['deployment']['schedule']['duration'], '2h')
         self.assertEqual(published['deployment']['spend'], {
-            'unit': 'service_credit_micros', 'perJob': '1200000',
+            'unit': 'service_credit_micros', 'perJob': '200000',
             'rate': {'amount': '6000000', 'window': '1d'},
         })
         self.assertEqual(build['deployment']['spend']['perJob'], '1200000')

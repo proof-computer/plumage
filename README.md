@@ -174,11 +174,11 @@ file `Qwen3.5-4B-Q4_K_M.gguf` at revision
 Apache-2.0, pinned on 2026-10-28. The workflow pins the archive in parts
 and writes `payload-identity.json` (`plumage.payload-identity.v1`).
 
-`.liskov/plumage.v5.json` is the two-job policy. It names one build by its
+`.liskov/plumage.v6.json` is the published V6 policy: six jobs at $0.20 each. It names one build by its
 artifact digest and five payload variables. Bind a new build with:
 
 ```sh
-python3 scripts/fill-v5-release.py \
+python3 scripts/fill-release.py \
   --artifact-digest sha256:<runtime image bootstrap digest> \
   --payload-identity payload-identity.json
 ```
