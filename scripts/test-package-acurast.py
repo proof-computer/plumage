@@ -339,7 +339,7 @@ class BuildDocumentTests(unittest.TestCase):
         self.assertEqual(policy['deployment']['schedule']['duration'], '2h')
         self.assertEqual(policy['deployment']['spend'], {
             'unit': 'service_credit_micros', 'perJob': '200000',
-            'rate': {'amount': '6000000', 'window': '1d'},
+            'rate': {'amount': '15000000', 'window': '1d'},
         })
         self.assertEqual(policy['deployment']['placement']['minimums'], {'memory': '8GiB', 'storage': '8GiB'})
         selection = policy['deployment']['placement']['processorSelection']

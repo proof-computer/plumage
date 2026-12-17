@@ -44,7 +44,7 @@
       "unit": "service_credit_micros",
       "perJob": "200000",
       "rate": {
-        "amount": "6000000",
+        "amount": "15000000",
         "window": "1d"
       }
     },
