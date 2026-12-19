@@ -368,11 +368,76 @@ class BuildDocumentTests(unittest.TestCase):
         for path in ('src/**', 'assets/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
                      '.liskov/plumage.v6.json', '.github/workflows/plumage-runtime-image.yml'):
             self.assertIn(f'\n      - {path}\n', workflow)
-        self.assertIn('\nconcurrency:\n  group: ${{ github.workflow }}\n  cancel-in-progress: false\n', workflow)
+        self.assertIn('\nconcurrency:\n  group: liskov-publish-plumage\n  cancel-in-progress: false\n', workflow)
+
+    def job_blocks(self, workflow):
+        lines = workflow.splitlines()
+        start = lines.index('jobs:')
+        jobs = {}
+        name = None
+        for line in lines[start + 1:]:
+            if line and not line.startswith(' '):
+                break
+            if line.startswith('  ') and not line.startswith('    ') and line.endswith(':'):
+                name = line.strip()[:-1]
+                jobs[name] = []
+                continue
+            if name is not None:
+                jobs[name].append(line)
+        return jobs
+
+    def job_field(self, block, field):
+        prefix = f'    {field}:'
+        for line in block:
+            if line.startswith(prefix):
+                return line.split(':', 1)[1].strip()
+        self.fail(f'job has no {field}')
+
+    def nested_fields(self, block, field):
+        values = {}
+        capturing = False
+        for line in block:
+            if line.startswith(f'    {field}:'):
+                capturing = True
+                continue
+            if not capturing:
+                continue
+            if line.startswith('      ') and ':' in line:
+                key, _, value = line.strip().partition(':')
+                values[key] = value.strip()
+                continue
+            if line.startswith('    '):
+                break
+        return values
+
+    def test_publish_job_runs_only_when_workflow_publishing_is_on(self):
+        workflow = self.workflow_path.read_text()
+        self.assertIn('\non:\n  push:\n    branches: [main]\n    paths:\n', workflow)
+        self.assertIn('\n  workflow_dispatch:\n', workflow)
+        self.assertIn('\nconcurrency:\n  group: liskov-publish-plumage\n  cancel-in-progress: false\n', workflow)
+        self.assertIn('BKLG-20261217-n1fg', workflow)
+        blocks = self.job_blocks(workflow)
+        self.assertEqual(set(blocks), {'image', 'evidence', 'publish'})
+        for name, block in blocks.items():
+            self.assertEqual(self.job_field(block, 'if'), "vars.LISKOV_WORKFLOW_PUBLISH == 'on'", name)
+        image = '\n'.join(blocks['image'])
+        self.assertIn('manifest-path: .liskov/plumage.v6.json', image)
+        publish = blocks['publish']
+        self.assertEqual(self.job_field(publish, 'needs'), 'image')
+        self.assertEqual(self.nested_fields(publish, 'permissions').get('id-token'), 'write')
+        publish_text = '\n'.join(publish)
+        self.assertIn('ref: ${{ github.sha }}', publish_text)
+        self.assertIn('proof-computer/liskov-github-actions/actions/policy-publish@v2', publish_text)
+        self.assertIn('application-id: plumage', publish_text)
+        self.assertIn('manifest-path: .liskov/plumage.v6.json', publish_text)
+        self.assertIn('artifact-digest: ${{ needs.image.outputs.artifact-digest }}', publish_text)
+        policy = self.document('plumage.v6.json')
+        self.assertEqual(policy['release'].get('mode'), 'source')
+        self.assertNotIn('artifact', policy['release'])
 
     def evidence_script(self):
         workflow = self.workflow_path.read_text()
-        body = workflow.split("Print the build's publication evidence and publish command\n        run: |\n", 1)[1]
+        body = workflow.split("Print the build's publication evidence\n        run: |\n", 1)[1]
         lines = []
         for line in body.splitlines():
             if line.strip() and not line.startswith(' ' * 10):
@@ -380,12 +445,14 @@ class BuildDocumentTests(unittest.TestCase):
             lines.append(line)
         return textwrap.dedent('\n'.join(lines))
 
-    def test_evidence_job_prints_the_one_publish_command_from_the_build_outputs(self):
+    def test_evidence_job_records_the_build_the_publish_job_releases(self):
         script = self.evidence_script()
         self.assertNotIn('${{', script)
+        self.assertNotIn('policy publish', script)
+        digest = 'sha256:' + 'ab' * 32
         outputs = {
             'LISKOV_PLUMAGE_MANIFEST_PATH': '.liskov/plumage.v6.json',
-            'LISKOV_PLUMAGE_ARTIFACT_DIGEST': 'sha256:' + 'ab' * 32,
+            'LISKOV_PLUMAGE_ARTIFACT_DIGEST': digest,
             'LISKOV_PLUMAGE_SOURCE_REPOSITORY': 'proof-computer/plumage',
             'LISKOV_PLUMAGE_SOURCE_REF': 'refs/heads/main',
             'LISKOV_PLUMAGE_SOURCE_COMMIT': 'c' * 40,
@@ -393,28 +460,22 @@ class BuildDocumentTests(unittest.TestCase):
             'LISKOV_PLUMAGE_BINDING_REVISION': '4',
             'LISKOV_PLUMAGE_REVOCATION_EPOCH': '1',
         }
-        expected = (
-            'proof liskov application policy publish plumage --file .liskov/plumage.v6.json'
-            f" --artifact-digest sha256:{'ab' * 32} --binding-revision 4 --revocation-epoch 1"
-            f" --source-ref refs/heads/main --source-commit {'c' * 40}"
-            ' --workflow-identity proof-computer/plumage/.github/workflows/plumage-runtime-image.yml@refs/heads/main'
-            ' --expected-pointer-version <current> --yes'
-        )
         with tempfile.TemporaryDirectory() as temp:
             summary = Path(temp) / 'summary.md'
             env = dict(os.environ, GITHUB_STEP_SUMMARY=str(summary), **outputs)
             printed = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True, text=True)
             self.assertEqual(printed.returncode, 0, printed.stderr)
-            self.assertEqual(printed.stdout.strip(), expected)
+            self.assertEqual(printed.stdout.strip(), digest)
             text = summary.read_text()
-            self.assertIn(f'```sh\n{expected}\n```', text)
-            self.assertIn('--dry-run', text)
-            self.assertIn('Nothing was published', text)
+            self.assertIn(digest, text)
+            self.assertIn('Job `publish`', text)
+            self.assertNotIn('Nothing was published', text)
+            self.assertNotIn('policy publish', text)
             summary.write_text('')
             env['LISKOV_PLUMAGE_BINDING_REVISION'] = ''
             missing = subprocess.run(['bash', '-e', '-c', script], env=env, capture_output=True, text=True)
             self.assertNotEqual(missing.returncode, 0)
-            self.assertNotIn('policy publish', summary.read_text())
+            self.assertEqual(summary.read_text(), '')
 
 
 if __name__ == '__main__':
