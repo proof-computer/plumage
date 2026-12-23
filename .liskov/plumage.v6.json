@@ -3,7 +3,7 @@
   "schemaVersion": 6,
   "applicationId": "plumage",
   "metadata": {
-    "description": "Plumage peers on the pinned Qwen3.5-4B model, on an exact list of 40 high-memory phones that accepted inbound IPv6 when last probed, so the peers can reach each other. The list shares no phone with Planetarium's. Spend caps are Planetarium's.",
+    "description": "Plumage peers on the pinned Qwen3.5-4B model, on any phone that accepts inbound IPv6 and meets the memory and storage minimums, so the peers can reach each other. Spend caps are Planetarium's.",
     "labels": [
       "plumage",
       "native",
@@ -66,51 +66,14 @@
         "memory": "8GiB",
         "storage": "8GiB"
       },
-      "processorSelection": {
-        "mode": "exact",
-        "processorIds": [
-          "5FRWtKUHdgUWpENyySXp6SohewuH15CLdr7bdpPsrBJbXqrC",
-          "5GLuxrnVaS1wspyPLHwDSKBQ7NA2XTwuELwv5xGLMudZ9D6G",
-          "5HgMSm9XXicMpXa1hyfTSqUt3hbHTejkbouFxKUxDMTUBGkE",
-          "5EVFmwskF2T2rm8Kd6AYXxsuh99QN3NBESaidxQwDB9aHGg8",
-          "5HBExkWKyhzdtB2753PwoWkSxQTmpyvGe5bUsdPBwdYfGbdP",
-          "5F3PRqecYKsmycp2FYcVHwEfH5P6XHP9fQPP7ksrnWLpGfEz",
-          "5G2jUSZoBCLZYN7p4hzzGNa164Ewr5HTuBJdKk8PrW54jCR6",
-          "5HArDA9bau3FsDxRTihoK1XKb2GwhMMEJw1qruiZr61crKeE",
-          "5EatqhfV15TDv7e45uq8rmtAaPeCoFednS1EHcBE6vfoSXxr",
-          "5HiqTu7Y68HLB7YikusviwmECB4sLrcpJdakRGtaTgxS8oTd",
-          "5FEGwoF3z8YAnaqb9dp7w1orrShNHkZQriLVdHSeuAeaZtvm",
-          "5GRLVCDAn7fzRtVsAYaGp3h8XbaVauxAj42VSm4X97AbVXrw",
-          "5EUJ78FXKa45UpxeBv2KkNFmpatRN9bY7Vs1StrY3Bf4S8QV",
-          "5Cf5DfnFpSrFzQpUWfT9kuxLw62cso7YsaCPu84N8Jxmgsyo",
-          "5E7Z4CYLcDPkVNpK59ZdekisTNmnyn2zCdfLiqwk7YuaD8LA",
-          "5CFwFvVtCKxRGiJneaPcaBJKrk6dsavQanR6qx9pHcCjXHtj",
-          "5DmYH6SRb1torxSUDazXP6WoYUPyjvbvTCiBMYLHkWeVSyvq",
-          "5CmWuubdJ9KCXHHZHeYiJpTb7FkpG3YgKPSLTE5X3ddB59FW",
-          "5GXB3R8WN2pJgmhnKE5pkoKGePESK3iJv3pPzASKWxd8nU32",
-          "5Dp9hXij8n72cRJxYvnGUwMFJfrvUTtwkRLvLFePZpsGLAgY",
-          "5FckQ4CtBWV8NcuLovndvwfgmjAKtfhUyiTHCQdwRV2kkzAT",
-          "5FxptCJ5jNtdtiTR1a1jUesQhsp4b7DJCF9aqpXrU9xBUY5h",
-          "5ESPgqfwarkvzWnMRfuiHdftd2U8JtY6bXTUUd8WFeBdcMh6",
-          "5HL2dj9sVXoKSkeW95gaRitUtu38jw8QaRxVGPX1NyP5HAv6",
-          "5CnxkJkwAfRVDJJGzY5mRXj2VaCP6NYprQv1wmHdFw5Ukk79",
-          "5H5DJDkbxDCbKmCJPNm6zQvetMaCkFAtGye7otXtoxgr7kCR",
-          "5GZ2iqfBamSGUcbcLjHXpZTF8xmwGabzrRUyg7HoS2mCQrtf",
-          "5FUYKhAL1G459NnM2wLWdHRTRPDbJi444GUvsJT1cp6PNHge",
-          "5D4kfm6gvmYtLZbwCov6rVyRCqekB9wR3txH8dgXG4GeHpwu",
-          "5E86QE7EZfukvMaTe3JQNwr5a8RyvFAiFtwGLezqQ8CuFh2L",
-          "5HQ6RYHPYG3dzZN1s6C4DATm2SNr13qSLNBsdmCx4WQxjXwe",
-          "5HjuADwGqiwjhf6uyt5qocR1z9NfSCnSQgMtsK91CcbFCHEL",
-          "5H9M81ZDZKfznd15diZzVyduBNbWPEoW7MPw9XZcKkU1L3BB",
-          "5HLHAvke8SyqZ36EbTqebd8chAJXsrR1oF9gQXdoBypiMn6S",
-          "5DWXNanUgVhwcU18RzKXAgRKSScAJZDjb2eqAnpRFByhwNNZ",
-          "5DkwyRhy1ppYFvN1kDQYQzHxZgKJnD4fKDq6eEDjEtP79Uxv",
-          "5DKgFWm4SNqp73zpoWfxaXPZXzHbfuXPU4gJwNKHEYpUAasH",
-          "5CqsUhZ3nvQ1v2v6Jvmu8Je4fXndAFUwuBDd3WkAmkjCY92X",
-          "5FvGMnKj9GJVft9XF2MVnkZBTrVU4TKBr7Rm7Bp2Tmkt1a2p",
-          "5CRtmg8dp55LSyW5rWAVgLkWxgVCiY91qbjxMqKGgF2z8ZGm"
-        ]
-      }
+      "allow": [
+        {
+          "by": "inbound_reachability",
+          "values": [
+            "v6"
+          ]
+        }
+      ]
     }
   },
   "state": {

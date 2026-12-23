@@ -180,8 +180,9 @@ file `Qwen3.5-4B-Q4_K_M.gguf` at revision
 Apache-2.0, pinned on 2026-10-28. The workflow pins the archive in parts
 and writes `payload-identity.json` (`plumage.payload-identity.v1`).
 
-The policy runs six jobs at $0.20 each and names the payload by five
-literal variables. Bind a new payload with:
+The policy places on any phone that accepts inbound IPv6 and meets its 8 GiB
+memory / 8 GiB storage minimums. It runs six jobs at $0.20 each and names the
+payload by five literal variables. Bind a new payload with:
 
 ```sh
 python3 scripts/fill-release.py --payload-identity payload-identity.json
