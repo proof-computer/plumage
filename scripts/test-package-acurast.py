@@ -341,14 +341,11 @@ class BuildDocumentTests(unittest.TestCase):
             'unit': 'service_credit_micros', 'perJob': '200000',
             'rate': {'amount': '15000000', 'window': '1d'},
         })
-        self.assertEqual(policy['deployment']['placement']['minimums'], {'memory': '8GiB', 'storage': '8GiB'})
-        selection = policy['deployment']['placement']['processorSelection']
-        self.assertEqual(selection['mode'], 'exact')
-        # 40 phones with a reachable inbound IPv6 verdict, none shared with
-        # Planetarium's list; 5D58Rc8t… left out after 14 fatals in 158 runs.
-        self.assertEqual(len(selection['processorIds']), 40)
-        self.assertEqual(len(set(selection['processorIds'])), 40)
-        self.assertNotIn('5D58Rc8tXKWyZRGU3CTSW9iuckfVMT8d5qMPcDuEoatnxcaT', selection['processorIds'])
+        # Any phone that accepts inbound IPv6 (ADR-0276), with no exact list.
+        self.assertEqual(policy['deployment']['placement'], {
+            'minimums': {'memory': '8GiB', 'storage': '8GiB'},
+            'allow': [{'by': 'inbound_reachability', 'values': ['v6']}],
+        })
         self.assertTrue(policy['observability']['logs']['enabled'])
         self.assertEqual(policy['access']['ssh']['provider']['kind'], 'liskov_managed')
         names = [item['name'] for item in policy['configuration']['variables']]
