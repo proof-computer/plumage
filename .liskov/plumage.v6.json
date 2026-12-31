@@ -131,27 +131,27 @@
       {
         "name": "LISKOV_PLUMAGE_PAYLOAD_URL",
         "source": "literal",
-        "value": "https://gateway.pinata.cloud/ipfs/QmQXb6WTded62fMxjZAgeTj2mYZaSh6PKKRNxNdLpaQwJe https://gateway.pinata.cloud/ipfs/Qmf9fvrbk4WBqTVnQWwrq3YhkpdcULbKoUAvma3qUKrwHY https://gateway.pinata.cloud/ipfs/Qmb6oqtdzpTT51SJFEfzu1XPpUieTVeEJL1d8zJ7o66c26 https://gateway.pinata.cloud/ipfs/QmbbWNYginjynPa1MPtm92rMXutToDFU3Aqjck2AAVk35Z https://gateway.pinata.cloud/ipfs/QmUwB5bwXDZxkpqrDaeJxnqJAQTAmZhE81dFWnFW56VJnH https://gateway.pinata.cloud/ipfs/QmbMHwgo4UkHvDqrhXorTBiBpJqmpXXgAcFMvEXZYxA419 https://gateway.pinata.cloud/ipfs/QmS64zUvBz3GL2dchCJSo2bKE5XABhceAMtufLzQBFdqxB https://gateway.pinata.cloud/ipfs/QmWLCRYbh1MAoEYp4EZXxbxvAESb84SYyndLSZmi9nDjXg https://gateway.pinata.cloud/ipfs/Qmao4GYJnGWu7PPX4CnKsz4apUUgm4jKMSewT3vSnaj8jZ https://gateway.pinata.cloud/ipfs/QmbFWDGEwh3enPMoQN4M3dh1gJbNsvP9Lf1W8HanuhkmBb https://gateway.pinata.cloud/ipfs/Qma6QESzDjLKc7cyVBpPz5P61Y37Lc6xPDr2MWtsYEEZbA"
+        "value": "https://gateway.pinata.cloud/ipfs/QmQXb6WTded62fMxjZAgeTj2mYZaSh6PKKRNxNdLpaQwJe https://gateway.pinata.cloud/ipfs/Qmf9fvrbk4WBqTVnQWwrq3YhkpdcULbKoUAvma3qUKrwHY https://gateway.pinata.cloud/ipfs/Qmb6oqtdzpTT51SJFEfzu1XPpUieTVeEJL1d8zJ7o66c26 https://gateway.pinata.cloud/ipfs/QmbbWNYginjynPa1MPtm92rMXutToDFU3Aqjck2AAVk35Z https://gateway.pinata.cloud/ipfs/QmSpDZSQYNUxBcZjKKTEJr6qWS9Ui7kPQJh2t7Jitx8YUj https://gateway.pinata.cloud/ipfs/QmWiHWNRpFRfKpUC87LVE4EWfGQ6rtwc5YCEygHVMjznxS https://gateway.pinata.cloud/ipfs/QmZgYUTSDmVsRUcM3A52E39ESYPPMJHWeGV3nAZ79h5NDi https://gateway.pinata.cloud/ipfs/QmZatPpME8iXdPXCUsPHA8YZMVDCJGEoJ5nToNVAmaP2cH https://gateway.pinata.cloud/ipfs/QmT9yUYDawbyR4bFU3hN8pCj6JLFs6mmFBHcxeeLHiZcF9 https://gateway.pinata.cloud/ipfs/QmPogju6A4KvVi1gwwP38Sc5epNY9F2byzDu9LagkHWpEr https://gateway.pinata.cloud/ipfs/QmQNpzAXgDMk77PLWbVLiKCJpWiC16XkKHmuvqXirazq5f"
       },
       {
         "name": "LISKOV_PLUMAGE_PAYLOAD_SHA256",
         "source": "literal",
-        "value": "24cd2e0ecf834348cedf4215f4b694e163421f3141acdac40f02637ee7f3fb5b"
+        "value": "23e638fa04bb16272c3f266264f374f1216dcb83142677c32acd7ed6d8d06907"
       },
       {
         "name": "LISKOV_PLUMAGE_PAYLOAD_BYTES",
         "source": "literal",
-        "value": "41104207"
+        "value": "41186551"
       },
       {
         "name": "LISKOV_PLUMAGE_PAYLOAD_PART_SHA256",
         "source": "literal",
-        "value": "5317a1b33884405946024e2ef77c198a19abebe8ed78011829071bd86f587350 359d729e71902630a1ee4be455ed928a457e5c903a302f0b7b0496c2edd3e2e3 45bacd971c8dc69fcad08dbd2d63f6574f3b1f58260917c78011a3f22c3b25ba 3bd1551ae5952316b2896b1b6b9791960e96c855494a0331d06a5a70f5bd720f 99b1f75cd758141c2f092855a181e18d71cc5bdfdd30a0ebb2fb578128802f64 5300be891013e42693226d066acb9a1bf5a7801274a11f63a347cf690afe649b 92cfc73e5a9710d2987a380ee3b2cec72f6e288c4424175d0adfdc2a9aa73ae8 3841b20b9aa236087e957acaf8e80bfabfd6db936553099a11d0ef4e786cb41b 9b9ef14c6a85319e33aee466a015aab3278e3822b7e73d937a02c2d809edb1c6 489cee08c1584e3e02ad2cf94d4134e97bc3eaaf333a5994e1c754bd2fcaca22 90d500ee98658dd42439c57d97e41a80386f4132d104313279bb52b649cdb290"
+        "value": "5317a1b33884405946024e2ef77c198a19abebe8ed78011829071bd86f587350 359d729e71902630a1ee4be455ed928a457e5c903a302f0b7b0496c2edd3e2e3 45bacd971c8dc69fcad08dbd2d63f6574f3b1f58260917c78011a3f22c3b25ba 3bd1551ae5952316b2896b1b6b9791960e96c855494a0331d06a5a70f5bd720f e8bcbe6050c84f47af6bf9e6c0667f2a229a1b762107566c7124c47f9d13726c bf6cdf32108784faa6e5086be5c842688918c434165b82134bfe5b4827303f97 898817798187ff7e6ecabf3141c2f31c7d52ccd93e27dccf8b14bd7252dfa624 72606f8bb75e13e89b062ccc20d04f904572257c7ccd0b6dc758dc1764ae4c6f 9870531b645787a99db75700872c6df54b45bb617a74e139023c8da5ffe3b51a d64cf7f02f8afae8d233771a3794e8df76bd50d89cedb8ec08fe1c125bba7060 7f21c869a8ba67f62f3c02f2b4dfe5a85348a347b745e12dfa363450611ed8c1"
       },
       {
         "name": "LISKOV_PLUMAGE_PAYLOAD_PART_BYTES",
         "source": "literal",
-        "value": "4000000 4000000 4000000 4000000 4000000 4000000 4000000 4000000 4000000 4000000 1104207"
+        "value": "4000000 4000000 4000000 4000000 4000000 4000000 4000000 4000000 4000000 4000000 1186551"
       }
     ],
     "secrets": [
