@@ -23,10 +23,12 @@ documentation and delivery; this file governs local conventions.
 - `.github/workflows/ci.yml`: the local checks repeated on GitHub, on x86_64
   and native AArch64. It also compiles the payload scripts and runs
   `scripts/test-package-acurast.py`.
-- `.github/workflows/plumage-runtime-image.yml`: the image build, on every
-  push to `main` that changes the launcher or `.liskov/plumage.v6.json`, and
-  on dispatch. It does not publish the policy; it prints the publish command.
-  `.liskov/plumage.v6.json` is its build input and the published policy.
+- `.github/workflows/plumage-runtime-image.yml`: on every push to `main`
+  that changes the launcher build or `.liskov/plumage.v6.json`, and on
+  dispatch, builds the image, uploads it, dry-runs the source release and
+  publishes it. A merge to `main` is a production release. No job runs until
+  BKLG-20261217-n1fg sets `LISKOV_WORKFLOW_PUBLISH=on`.
+  `.liskov/plumage.v6.json` is the build input and the published policy.
 - `.github/workflows/plumage-payload.yml`: dispatch-only payload build and
   no-spend pin.
 - `scripts/`: the payload packer, its test, the inference-server build and

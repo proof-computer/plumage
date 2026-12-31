@@ -158,17 +158,17 @@ through a pull request before building the payload.
 
 `.liskov/plumage.v6.json` is a V6 source release: one committed document is
 both the runtime-image build input and the published policy, so it never holds
-an artifact digest. Nothing in this repository publishes a policy, creates a
-secret, or opens a tunnel.
+an artifact digest.
 
 `.github/workflows/plumage-runtime-image.yml` runs on every push to `main`
 that changes the launcher build or `.liskov/plumage.v6.json`, and on dispatch.
-It bakes `plumage launch` into the debian-trixie rootfs and uploads it against
-`.liskov/plumage.v6.json`. The image carries no model and no payload. Its
-evidence job prints the build's evidence and the one publish command. Until
-Liskov's workflow publish route (ADR-0333) ships, a person runs that command,
-first with `--dry-run` in place of `--yes`, after filling in the active pointer
-version.
+It bakes `plumage launch` into the debian-trixie rootfs, uploads it against
+`.liskov/plumage.v6.json`, dry-runs that source release and publishes it.
+A merge to `main` is a production release. No job runs until
+BKLG-20261217-n1fg sets the repository variable `LISKOV_WORKFLOW_PUBLISH` to
+`on` and turns on workflow publishing on the source binding. The image carries
+no model and no payload. Creating the secrets and the tunnel stays with the
+owner.
 
 `.github/workflows/plumage-payload.yml` builds the ARM peer with
 `LISKOV_PLUMAGE_BUILD_COMMIT` set to that commit, builds the pinned
@@ -188,10 +188,11 @@ python3 scripts/fill-release.py --payload-identity payload-identity.json
 ```
 
 and land the changed `.liskov/plumage.v6.json` on `main` through a pull
-request; that push builds the image the policy is published with. The script
-refuses a document that is not a V6 source release and a result with an empty
-payload variable. Creating the secrets, the tunnel, the source binding and
-publishing stay with the owner. The spend caps are Planetarium's.
+request; that push builds the image and, once workflow publishing is on,
+publishes the policy with it. The script refuses a document that is not a V6
+source release and a result with an empty payload variable. Creating the
+secrets, the tunnel and the source binding stays with the owner. The spend
+caps are Planetarium's.
 
 ## Development
 

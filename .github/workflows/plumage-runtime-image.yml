@@ -1,19 +1,16 @@
 name: Build plumage runtime image
-# Bakes the static `plumage` launcher into the maintained debian-trixie
-# rootfs and uploads the image to Liskov against the V6 source document
-# `.liskov/plumage.v6.json`. That document is also the policy that is
-# published: a source release, so the image and the policy come from one
-# commit and the manifest never holds a digest.
-# Every push to `main` that changes the launcher build or that document
-# builds; dispatch on `main` rebuilds by hand. The Application's source
-# binding must name this workflow and that manifest path, or the upload is
-# refused and nothing changes.
-# The image carries no model, server or payload bytes; `plumage launch`
-# fetches the pinned payload named by the policy's payload variables at job
-# start.
-# Nothing here publishes. Until ADR-0333's workflow publish route ships, the
-# `evidence` job prints the one `proof liskov application policy publish`
-# command a person runs, after a `--dry-run` of the same command.
+# A push to `main` that changes the launcher build or the policy builds the
+# static `plumage` launcher into the debian-trixie rootfs, uploads that image
+# against `.liskov/plumage.v6.json`, dry-runs the source release and publishes
+# it. The image and the policy come from one commit. A merge to `main` is a
+# production release.
+# No job runs until BKLG-20261217-n1fg sets the repository variable
+# LISKOV_WORKFLOW_PUBLISH to on and turns workflow publishing on for the
+# plumage source binding. Until then a push or a dispatch skips every job.
+# The binding must name this workflow and `.liskov/plumage.v6.json`, or the
+# upload is refused and nothing changes. The image carries no model, server
+# or payload bytes; `plumage launch` fetches the pinned payload named by the
+# policy's payload variables at job start.
 on:
   push:
     branches: [main]
@@ -27,7 +24,7 @@ on:
       - .github/workflows/plumage-runtime-image.yml
   workflow_dispatch:
 concurrency:
-  group: ${{ github.workflow }}
+  group: liskov-publish-plumage
   cancel-in-progress: false
 permissions:
   attestations: write
@@ -35,6 +32,7 @@ permissions:
   id-token: write
 jobs:
   image:
+    if: vars.LISKOV_WORKFLOW_PUBLISH == 'on'
     uses: proof-computer/liskov-github-actions/.github/workflows/cargo-runtime-image.yml@v2
     with:
       application-id: plumage
@@ -51,6 +49,7 @@ jobs:
   evidence:
     name: Publication evidence
     needs: image
+    if: vars.LISKOV_WORKFLOW_PUBLISH == 'on'
     runs-on: ubuntu-24.04
     permissions: {}
     env:
@@ -63,21 +62,13 @@ jobs:
       LISKOV_PLUMAGE_BINDING_REVISION: ${{ needs.image.outputs.binding-revision }}
       LISKOV_PLUMAGE_REVOCATION_EPOCH: ${{ needs.image.outputs.revocation-epoch }}
     steps:
-      - name: Print the build's publication evidence and publish command
+      - name: Print the build's publication evidence
         run: |
           set -euo pipefail
           for name in LISKOV_PLUMAGE_ARTIFACT_DIGEST LISKOV_PLUMAGE_SOURCE_REF LISKOV_PLUMAGE_SOURCE_COMMIT \
             LISKOV_PLUMAGE_SOURCE_WORKFLOW_IDENTITY LISKOV_PLUMAGE_BINDING_REVISION LISKOV_PLUMAGE_REVOCATION_EPOCH; do
             [ -n "${!name}" ] || { echo "the image build returned no ${name}" >&2; exit 1; }
           done
-          command="proof liskov application policy publish plumage --file ${LISKOV_PLUMAGE_MANIFEST_PATH}"
-          command+=" --artifact-digest ${LISKOV_PLUMAGE_ARTIFACT_DIGEST}"
-          command+=" --binding-revision ${LISKOV_PLUMAGE_BINDING_REVISION}"
-          command+=" --revocation-epoch ${LISKOV_PLUMAGE_REVOCATION_EPOCH}"
-          command+=" --source-ref ${LISKOV_PLUMAGE_SOURCE_REF}"
-          command+=" --source-commit ${LISKOV_PLUMAGE_SOURCE_COMMIT}"
-          command+=" --workflow-identity ${LISKOV_PLUMAGE_SOURCE_WORKFLOW_IDENTITY}"
-          command+=" --expected-pointer-version <current> --yes"
           {
             printf '### Publication evidence\n\n'
             printf '| Output | Value |\n| --- | --- |\n'
@@ -89,9 +80,23 @@ jobs:
               source-workflow-identity "$LISKOV_PLUMAGE_SOURCE_WORKFLOW_IDENTITY" \
               binding-revision "$LISKOV_PLUMAGE_BINDING_REVISION" \
               revocation-epoch "$LISKOV_PLUMAGE_REVOCATION_EPOCH"
-            printf '\n### Publish this build\n\n'
-            printf 'Nothing was published. From a checkout of `%s`, replace `<current>` with the active pointer version, run the command with `--dry-run` in place of `--yes`, then run it as printed:\n\n' \
-              "$LISKOV_PLUMAGE_SOURCE_COMMIT"
-            printf '```sh\n%s\n```\n' "$command"
+            printf '\nJob `publish` dry-runs and publishes digest `%s` from commit `%s`.\n' \
+              "$LISKOV_PLUMAGE_ARTIFACT_DIGEST" "$LISKOV_PLUMAGE_SOURCE_COMMIT"
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "$command"
+          printf '%s\n' "$LISKOV_PLUMAGE_ARTIFACT_DIGEST"
+  publish:
+    needs: image
+    if: vars.LISKOV_WORKFLOW_PUBLISH == 'on'
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: proof-computer/liskov-github-actions/actions/policy-publish@v2
+        with:
+          application-id: plumage
+          manifest-path: .liskov/plumage.v6.json
+          artifact-digest: ${{ needs.image.outputs.artifact-digest }}
