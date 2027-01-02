@@ -4,6 +4,8 @@
 //! `/tokenize` encodes them as three token ids. `/completion` reads them
 //! back: fetch, argue, then a vote for that peer's colour.
 //! The model keeps no conversation state between calls.
+//! A delimiter probe is not a peer context. The prompt it returns contains
+//! neither probe string, so the runtime keeps today's full render.
 //!
 //! [`spawn`] is the peer test: `p00` votes blue and `p01` votes red, so two
 //! peers tie. [`spawn_lab`] is the three-peer lab: `p00` and `p01` vote blue,
@@ -77,7 +79,9 @@ async fn serve(palette: Palette) -> (String, tokio::task::JoinHandle<()>) {
 async fn apply_template(State(palette): State<Palette>, Json(request): Json<Value>) -> Json<Value> {
     let messages = request["messages"].as_array().expect("messages");
     let content = messages[1]["content"].as_str().expect("user content");
-    let context: Value = serde_json::from_str(content).expect("context json");
+    let Ok(context) = serde_json::from_str::<Value>(content) else {
+        return Json(json!({"prompt": "no-turn-delimiters"}));
+    };
     let you = context["you"].as_str().expect("you");
     let date = context["date"].as_str().expect("date");
     let prompt = format!("{you} {} {date}", messages.len());
