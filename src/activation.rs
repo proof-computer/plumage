@@ -34,6 +34,7 @@ pub struct PeerActivation<'a, S: Source> {
     day: Day,
     clock: DayClock,
     completed_fetches: usize,
+    failed_sources: Vec<Url>,
     fetch_failures: &'a mut Vec<FetchFailure>,
 }
 
@@ -73,10 +74,15 @@ impl<'a, S: Source> Activation for PeerActivation<'a, S> {
                     .map(crate::tally::Stance::vote_choices)
             })
             .flatten();
-        Ok(Some(prompt::schema_allowing(
+        Ok(Some(prompt::schema_for_turn(
             &self.day,
             self.peer_id,
-            choices.as_deref(),
+            prompt::Turn {
+                gate,
+                votes: choices.as_deref(),
+                fetches_left: FETCHES_PER_ACTIVATION.saturating_sub(self.completed_fetches),
+                failed: &self.failed_sources,
+            },
         )))
     }
 
@@ -194,6 +200,7 @@ impl<'a, S: Source> PeerActivation<'a, S> {
                     code: error.code,
                     host: url.host_str().unwrap_or("").to_owned(),
                 });
+                self.failed_sources.push(url);
                 return continue_with(json!({"error": error.code}));
             }
         };
@@ -261,6 +268,7 @@ pub async fn activate<S: Source>(
         day,
         clock,
         completed_fetches: 0,
+        failed_sources: Vec::new(),
         fetch_failures,
     };
     forthebirds_runtime::activation::run(
@@ -655,6 +663,26 @@ mod tests {
         }
     }
 
+    fn menus(requests: &[(String, Value)]) -> Vec<Vec<String>> {
+        requests
+            .iter()
+            .filter(|(path, _)| path == "/completion")
+            .map(|(_, body)| {
+                body["json_schema"]["oneOf"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|choice| {
+                        choice["properties"]["action"]["const"]
+                            .as_str()
+                            .unwrap()
+                            .to_owned()
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
     fn assert_context_matches_next_schema(requests: &[(String, Value)]) {
         let mut pending = None;
         let mut turns = 0;
@@ -868,11 +896,67 @@ mod tests {
         let requests = server.requests.lock().unwrap().clone();
         let results = tool_results(&requests);
         assert_eq!(results[3], r#"{"refused":"BudgetExhausted"}"#);
-        assert_schemas(
-            &requests,
-            "p00",
-            &[None, None, None, None, None, None, Some(&[Colour::Blue])],
+        // The fake ignores the grammar; a real server cannot repeat the fetch.
+        assert_eq!(
+            menus(&requests),
+            [
+                &["fetch", "argue", "stance"][..],
+                &["fetch", "argue", "stance"],
+                &["fetch", "argue", "stance"],
+                &["argue", "stance"],
+                &["argue", "stance"],
+                &["argue"],
+                &["argue", "stance", "vote"],
+            ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_failed_source_leaves_the_menu_for_the_rest_of_the_activation() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = open_book(dir.path(), "p00.redb", "p00").await;
+        let source = BirthsRefused {
+            calls: Arc::new(AtomicUsize::new(0)),
+        };
+        let server = fake(
+            "p00",
+            vec![
+                Script::FetchBirths,
+                Script::FetchWiki,
+                Script::StanceBlue,
+                Script::ArgueLastEvidence,
+                Script::VoteBlue,
+            ],
+        );
+        let (url, task) = serve(server.clone()).await;
+        let model = model(&url);
+        activate(
+            &book,
+            &model,
+            &source,
+            "p00",
+            day(),
+            clock(),
+            limits(8),
+            "act-failed-source",
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap();
+        task.abort();
+        let births = json!(fetch::sources(&day(), "p00")[1].to_string());
+        let requests = server.requests.lock().unwrap().clone();
+        let offered = requests
+            .iter()
+            .filter(|(path, _)| path == "/completion")
+            .map(|(_, body)| {
+                body["json_schema"]["oneOf"][0]["properties"]["url"]["enum"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&births)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(offered, [true, false, false, false, false]);
     }
 
     #[tokio::test]
