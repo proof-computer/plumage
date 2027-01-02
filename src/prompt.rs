@@ -218,17 +218,24 @@ pub struct Turn<'a> {
     pub fetches_left: usize,
     /// Sources that failed in this activation.
     pub failed: &'a [Url],
+    /// The data the model sees: its own evidence and the others' arguments are
+    /// the only ids it may name.
+    pub context: &'a Value,
 }
 
 /// Offer only actions that can succeed now, so a turn is never spent on one
 /// the harness will refuse. `fetch` goes once no fetch is left, and a source
 /// that failed in this activation goes while another remains. With no fetch
-/// left and the vote still closed, only the missing steps stay.
+/// left and the vote still closed, only the missing steps stay. Citations and
+/// replies name only ids in the data, and a stance that refuses a colour must
+/// cite. What a JSON schema cannot say, such as a colour both preferred and
+/// refused, is still refused with its reason.
 pub fn schema_for_turn(day: &Day, peer_id: &str, turn: Turn<'_>) -> Value {
     let mut schema = schema_allowing(day, peer_id, turn.votes);
     let Some(choices) = schema.get_mut("oneOf").and_then(Value::as_array_mut) else {
         return schema;
     };
+    narrow_ids(choices, peer_id, turn.context);
     if turn.fetches_left == 0 {
         // Completed fetches are evidence, so a closed gate here misses a
         // stance or an argument and the menu is never empty.
@@ -254,6 +261,58 @@ pub fn schema_for_turn(day: &Day, peer_id: &str, turn: Turn<'_>) -> Value {
         choice["properties"]["url"] = json!({"type": "string", "enum": untried});
     }
     schema
+}
+
+/// Replace free-form ids by the ids in `context`, and split `stance` into one
+/// that refuses nothing and one that refuses and cites.
+fn narrow_ids(choices: &mut Vec<Value>, peer_id: &str, context: &Value) {
+    let evidence = ids(context, "your_evidence", |_| true);
+    let replies = ids(context, "arguments", |argument| {
+        argument["author"] != *peer_id
+    });
+    let mut refusing = None;
+    for choice in choices.iter_mut() {
+        let name = action_name(choice).map(str::to_owned);
+        let properties = &mut choice["properties"];
+        if matches!(name.as_deref(), Some("argue" | "stance")) {
+            if evidence.is_empty() {
+                properties["cites"]["maxItems"] = json!(0);
+            } else {
+                properties["cites"]["items"] = json!({"type": "string", "enum": evidence});
+            }
+        }
+        match name.as_deref() {
+            Some("argue") if replies.is_empty() => {
+                if let Some(properties) = properties.as_object_mut() {
+                    properties.remove("reply_to");
+                }
+            }
+            Some("argue") => {
+                properties["reply_to"] = json!({"type": "string", "enum": replies});
+            }
+            Some("stance") => {
+                if !evidence.is_empty() {
+                    let mut stance = choice.clone();
+                    stance["properties"]["refuse"]["minItems"] = json!(1);
+                    stance["properties"]["cites"]["minItems"] = json!(1);
+                    refusing = Some(stance);
+                }
+                choice["properties"]["refuse"]["maxItems"] = json!(0);
+            }
+            _ => {}
+        }
+    }
+    choices.extend(refusing);
+}
+
+fn ids(context: &Value, key: &str, keep: impl Fn(&Value) -> bool) -> Vec<String> {
+    context[key]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| keep(item))
+        .filter_map(|item| item["id"].as_str().map(str::to_owned))
+        .collect()
 }
 
 fn action_name(choice: &Value) -> Option<&str> {
@@ -836,6 +895,7 @@ mod tests {
                         votes: gate.may_vote().then_some(&blue[..]),
                         fetches_left,
                         failed: &[],
+                        context: &Value::Null,
                     },
                 );
                 let names = schema["oneOf"]
@@ -856,6 +916,48 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_names_only_ids_in_the_data_and_a_refusal_must_cite() {
+        let gate = VoteGate {
+            fetched: true,
+            stanced: false,
+            argued: false,
+        };
+        let menu = |context: &Value| {
+            let turn = Turn {
+                gate,
+                votes: None,
+                fetches_left: 0,
+                failed: &[],
+                context,
+            };
+            schema_for_turn(&day(), "p00", turn)["oneOf"]
+                .as_array()
+                .unwrap()
+                .clone()
+        };
+        let choices = menu(&json!({
+            "your_evidence": [{"id": "mine"}],
+            "arguments": [{"id": "own", "author": "p00"}, {"id": "other", "author": "p01"}],
+        }));
+        let names = choices.iter().filter_map(action_name).collect::<Vec<_>>();
+        assert_eq!(names, ["argue", "stance", "stance"]);
+        let of = |index: usize, field: &str| choices[index]["properties"][field].clone();
+        for index in 0..3 {
+            assert_eq!(of(index, "cites")["items"]["enum"], json!(["mine"]));
+        }
+        assert_eq!(of(0, "reply_to")["enum"], json!(["other"]));
+        assert_eq!(of(1, "refuse")["maxItems"], 0);
+        assert_eq!(of(2, "refuse")["minItems"], 1);
+        assert_eq!(of(2, "cites")["minItems"], 1);
+
+        let choices = menu(&json!({"your_evidence": [], "arguments": []}));
+        let names = choices.iter().filter_map(action_name).collect::<Vec<_>>();
+        assert_eq!(names, ["argue", "stance"]);
+        assert_eq!(choices[0]["properties"]["cites"]["maxItems"], 0);
+        assert!(choices[0]["properties"].get("reply_to").is_none());
+    }
+
+    #[test]
     fn sources_return_when_every_one_has_failed() {
         let sources = fetch::sources(&day(), "p00");
         let gate = VoteGate {
@@ -868,6 +970,7 @@ mod tests {
             votes: None,
             fetches_left: 3,
             failed,
+            context: &Value::Null,
         };
         let urls = |failed| {
             schema_for_turn(&day(), "p00", turn(failed))["oneOf"][0]["properties"]["url"]["enum"]

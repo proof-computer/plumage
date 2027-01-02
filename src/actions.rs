@@ -46,6 +46,29 @@ pub enum Action {
     },
 }
 
+impl Action {
+    /// Drop a colour a stance repeats where the repeat adds nothing: twice in
+    /// one list, or accepted as well as preferred, which the counts already
+    /// read as accepted. A colour both wanted and refused is left for
+    /// [`validate`] to refuse, since only the peer can say which it meant.
+    pub fn without_repeats(mut self) -> Self {
+        if let Self::Stance {
+            prefer,
+            accept,
+            refuse,
+            ..
+        } = &mut self
+        {
+            for list in [&mut *prefer, &mut *accept, refuse] {
+                let mut seen = std::collections::BTreeSet::new();
+                list.retain(|colour| seen.insert(*colour));
+            }
+            accept.retain(|colour| !prefer.contains(colour));
+        }
+        self
+    }
+}
+
 /// The known evidence records identify which ids this author fetched in this
 /// run, and distinguish another author's ids from unknown ids. The caller
 /// counts every completed fetch, whether cited or not, in this activation.
@@ -909,5 +932,32 @@ mod tests {
             validate(&serde_json::from_value(repeated).unwrap(), &context(&[], 0)),
             Err(Refusal::StanceColourRepeated)
         );
+    }
+
+    #[test]
+    fn a_harmless_repeat_is_dropped_and_a_contradiction_is_still_refused() {
+        let tidy = |value: Value| {
+            serde_json::from_value::<Action>(value)
+                .unwrap()
+                .without_repeats()
+        };
+        // The phones' model sent this on 2027-01-02 and was refused each time.
+        let stance = tidy(
+            json!({"accept":["red","crimson","orange"],"action":"stance","cites":[],"prefer":["red","crimson","red"],"refuse":[]}),
+        );
+        assert_eq!(
+            serde_json::to_value(&stance).unwrap(),
+            json!({"action":"stance","prefer":["red","crimson"],"accept":["orange"],"refuse":[],"cites":[]})
+        );
+        assert_eq!(validate(&stance, &context(&[], 0)), Ok(()));
+        for contradiction in [
+            json!({"action":"stance","prefer":["red"],"accept":[],"refuse":["red"],"cites":[]}),
+            json!({"action":"stance","prefer":["blue"],"accept":["red"],"refuse":["red"],"cites":[]}),
+        ] {
+            assert_eq!(
+                validate(&tidy(contradiction), &context(&[], 0)),
+                Err(Refusal::StanceColourRepeated)
+            );
+        }
     }
 }
