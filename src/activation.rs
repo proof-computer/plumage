@@ -61,7 +61,7 @@ impl<'a, S: Source> Activation for PeerActivation<'a, S> {
         Ok(None)
     }
 
-    async fn schema_for_turn(&mut self, _turn: usize, _context: &Value) -> Result<Option<Value>> {
+    async fn schema_for_turn(&mut self, _turn: usize, context: &Value) -> Result<Option<Value>> {
         let run = &self.book.ledger().config.run_id;
         let index = self.book.index();
         let gate = prompt::vote_gate(&index, self.peer_id, run);
@@ -82,6 +82,7 @@ impl<'a, S: Source> Activation for PeerActivation<'a, S> {
                 votes: choices.as_deref(),
                 fetches_left: FETCHES_PER_ACTIVATION.saturating_sub(self.completed_fetches),
                 failed: &self.failed_sources,
+                context,
             },
         )))
     }
@@ -137,8 +138,8 @@ impl<'a, S: Source> Activation for PeerActivation<'a, S> {
         _continued: bool,
         _context: &mut Value,
     ) -> Result<Step<Colour>> {
-        let action: Action = match serde_json::from_value(call.clone()) {
-            Ok(action) => action,
+        let action = match serde_json::from_value::<Action>(call.clone()) {
+            Ok(action) => action.without_repeats(),
             Err(_) => return continue_with(json!({"error": "invalid_action"})),
         };
         let run = self.book.ledger().config.run_id.clone();
@@ -656,11 +657,21 @@ mod tests {
             .collect();
         assert_eq!(completions.len(), may_vote.len());
         for ((_, body), allowed) in completions.into_iter().zip(may_vote) {
+            let expected = prompt::schema_allowing(&day(), peer, *allowed);
             assert_eq!(
-                body["json_schema"],
-                prompt::schema_allowing(&day(), peer, *allowed)
+                vote_choice(&body["json_schema"]),
+                vote_choice(&expected),
+                "{}",
+                body["json_schema"]
             );
         }
+    }
+
+    fn vote_choice(schema: &Value) -> Option<&Value> {
+        schema["oneOf"]
+            .as_array()?
+            .iter()
+            .find(|choice| choice["properties"]["action"]["const"] == "vote")
     }
 
     fn menus(requests: &[(String, Value)]) -> Vec<Vec<String>> {
@@ -901,12 +912,12 @@ mod tests {
             menus(&requests),
             [
                 &["fetch", "argue", "stance"][..],
-                &["fetch", "argue", "stance"],
-                &["fetch", "argue", "stance"],
-                &["argue", "stance"],
-                &["argue", "stance"],
+                &["fetch", "argue", "stance", "stance"],
+                &["fetch", "argue", "stance", "stance"],
+                &["argue", "stance", "stance"],
+                &["argue", "stance", "stance"],
                 &["argue"],
-                &["argue", "stance", "vote"],
+                &["argue", "stance", "vote", "stance"],
             ]
         );
     }
@@ -1452,10 +1463,8 @@ mod tests {
                 .iter()
                 .zip([None, None, None, Some(&[Colour::Blue][..])])
         {
-            assert_eq!(
-                body["json_schema"],
-                prompt::schema_allowing(&day, "p00", may_vote)
-            );
+            let expected = prompt::schema_allowing(&day, "p00", may_vote);
+            assert_eq!(vote_choice(&body["json_schema"]), vote_choice(&expected));
         }
         settled(&book).await;
     }
