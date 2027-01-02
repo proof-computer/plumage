@@ -478,7 +478,9 @@ async fn run_day<S: Source>(
     let limits = Limits {
         max_steps: usize::try_from(config.max_steps).unwrap_or(usize::MAX),
         output_tokens: config.output_tokens,
-        continuation: false,
+        // The runtime extends the prompt the server already holds.
+        // `before_turn` appends the fields that render would otherwise refresh.
+        continuation: true,
     };
     let mut last_start = None;
     loop {

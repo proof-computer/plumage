@@ -110,6 +110,24 @@ pub fn context(
     })
 }
 
+/// JSON appended to a continued turn.
+///
+/// Continuation reuses the first render, so the model would otherwise keep
+/// that render's gate, fetch budget, stance and time. The values come from
+/// [`context`]; this only names the fields a later turn has to see again.
+pub fn turn_suffix(context: &Value) -> String {
+    format!(
+        "\n{}\n",
+        json!({
+            "fetches_left": context["fetches_left"],
+            "may_vote": context["may_vote"],
+            "before_vote": context["before_vote"],
+            "your_stance": context["your_stance"],
+            "time": context["time"],
+        })
+    )
+}
+
 /// [`crate::actions::schema`] with this peer's source URLs for the day as the only fetch
 /// `url` values. Nothing else changes.
 pub fn schema_for(day: &Day, peer_id: &str) -> Value {

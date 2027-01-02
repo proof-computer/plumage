@@ -58,7 +58,7 @@ impl<'a, S: Source> Activation for PeerActivation<'a, S> {
             fetches_left,
             gate,
         );
-        Ok(None)
+        Ok(Some(prompt::turn_suffix(context)))
     }
 
     async fn schema_for_turn(&mut self, _turn: usize, context: &Value) -> Result<Option<Value>> {
@@ -352,6 +352,8 @@ mod tests {
     }
 
     fn limits(max_steps: usize) -> Limits {
+        // These tests pair each render with the next completion. The
+        // delimiter probe belongs to the continuation tests.
         Limits {
             max_steps,
             output_tokens: 64,
@@ -360,12 +362,16 @@ mod tests {
     }
 
     fn config(path: &Path, peer: &str) -> LedgerConfig {
+        ledger_config(path, peer, Some(10_000))
+    }
+
+    fn ledger_config(path: &Path, peer: &str, token_budget: Option<u64>) -> LedgerConfig {
         LedgerConfig {
             database_path: path.to_path_buf(),
             database_cache_bytes: 1024 * 1024,
             run_id: "run-1".into(),
             peer_id: peer.into(),
-            token_budget: Some(10_000),
+            token_budget,
             memory_budget: 1_000,
             memory_item_tokens: 100,
             max_documents: 100,
@@ -453,6 +459,7 @@ mod tests {
         FetchWiki,
         FetchBirths,
         FetchObservances,
+        Argue,
         ArgueLastEvidence,
         ArgueUnknown,
         ArgueReply,
@@ -472,6 +479,11 @@ mod tests {
         script: Arc<Mutex<VecDeque<Script>>>,
         last_context: Arc<Mutex<Value>>,
         wiki_url: String,
+        /// Chat template and generated token ids, so a continuation can extend them.
+        delimiters: bool,
+        /// First continuation suffix tokenizes as this many tokens, then clears.
+        overflow_tokens: Arc<Mutex<usize>>,
+        generated: Arc<Mutex<Vec<Vec<i32>>>>,
     }
 
     async fn serve(fake: Fake) -> (String, tokio::task::JoinHandle<()>) {
@@ -494,19 +506,37 @@ mod tests {
         {
             *fake.last_context.lock().unwrap() = parsed;
         }
+        let prompt = if fake.delimiters {
+            chat_render(body["messages"].as_array().unwrap())
+        } else {
+            "plumage-test-prompt".to_owned()
+        };
         fake.requests
             .lock()
             .unwrap()
             .push(("/apply-template".into(), body));
-        Json(json!({"prompt": "plumage-test-prompt"}))
+        Json(json!({"prompt": prompt}))
     }
 
     async fn tokenize(State(fake): State<Fake>, Json(body): Json<Value>) -> Json<Value> {
+        let tokens = if fake.delimiters {
+            let content = body["content"].as_str().unwrap_or("");
+            let mut overflow = fake.overflow_tokens.lock().unwrap();
+            if *overflow > 0 && content.contains("Tool result:") {
+                let count = *overflow;
+                *overflow = 0;
+                vec![9; count]
+            } else {
+                chat_tokens(content)
+            }
+        } else {
+            vec![1, 2, 3]
+        };
         fake.requests
             .lock()
             .unwrap()
             .push(("/tokenize".into(), body));
-        Json(json!({"tokens": [1, 2, 3]}))
+        Json(json!({"tokens": tokens}))
     }
 
     async fn completion(State(fake): State<Fake>, Json(body): Json<Value>) -> Json<Value> {
@@ -561,6 +591,9 @@ mod tests {
                 };
                 json!({"action":"stance","prefer":[prefer],"accept":accept,"refuse":refuse,"cites":cites})
             }
+            Some(Script::Argue) => {
+                json!({"action":"argue","text":"the day points to blue","cites":[]})
+            }
             Some(Script::ArgueLastEvidence) => {
                 let context = fake.last_context.lock().unwrap().clone();
                 let id = context
@@ -593,6 +626,18 @@ mod tests {
             Some(Script::VoteBlue) => json!({"action": "vote", "colour": "blue"}),
             None => json!({"action": "vote", "colour": "blue"}),
         };
+        if fake.delimiters {
+            let content = action.to_string();
+            let mut tokens = chat_tokens(&content);
+            tokens.push(IM_END);
+            fake.generated.lock().unwrap().push(tokens.clone());
+            return Json(json!({
+                "content": content,
+                "truncated": false,
+                "timings": {"predicted_n": tokens.len()},
+                "tokens": tokens,
+            }));
+        }
         Json(json!({
             "content": action.to_string(),
             "truncated": false,
@@ -601,11 +646,15 @@ mod tests {
     }
 
     fn model(url: &str) -> Model {
+        model_with(url, 4096, 64)
+    }
+
+    fn model_with(url: &str, context_tokens: usize, output_tokens: u32) -> Model {
         Model::new(&InferenceConfig {
             model_url: url.to_owned(),
             embedding_url: None,
-            context_tokens: 4096,
-            output_tokens: 64,
+            context_tokens,
+            output_tokens,
             temperature: TEMPERATURE,
             render_tokens: None,
             inference_timeout_seconds: 30,
@@ -626,6 +675,9 @@ mod tests {
             script: Arc::new(Mutex::new(script.into())),
             last_context: Arc::new(Mutex::new(Value::Null)),
             wiki_url,
+            delimiters: false,
+            overflow_tokens: Arc::new(Mutex::new(0)),
+            generated: Arc::new(Mutex::new(Vec::new())),
         }
     }
 
@@ -1629,5 +1681,286 @@ mod tests {
         let index = book.index();
         assert_eq!(index.stances["p00"].cites.len(), 1);
         assert_eq!(index.votes.len(), 1);
+    }
+
+    const IM_START: i32 = 1;
+    const IM_END: i32 = 2;
+
+    /// Word tokenizer that keeps the chat specials atomic, matching the slot
+    /// the runtime extends: generated ids end with the same stop token.
+    fn chat_tokens(text: &str) -> Vec<i32> {
+        text.split_whitespace()
+            .flat_map(|piece| {
+                let mut out = Vec::new();
+                let mut rest = piece;
+                while !rest.is_empty() {
+                    if let Some(tail) = rest.strip_prefix("<|im_start|>") {
+                        out.push(IM_START);
+                        rest = tail;
+                    } else if let Some(tail) = rest.strip_prefix("<|im_end|>") {
+                        out.push(IM_END);
+                        rest = tail;
+                    } else {
+                        let end = rest.find("<|im_").unwrap_or(rest.len());
+                        let word = &rest[..end];
+                        out.push(
+                            10 + (word.bytes().fold(7u32, |hash, byte| {
+                                hash.wrapping_mul(31).wrapping_add(u32::from(byte))
+                            }) % 50_000) as i32,
+                        );
+                        rest = &rest[end..];
+                    }
+                }
+                out
+            })
+            .collect()
+    }
+
+    fn chat_render(messages: &[Value]) -> String {
+        let mut out = String::new();
+        for message in messages {
+            out.push_str(&format!(
+                "<|im_start|>{}\n{}<|im_end|>\n",
+                message["role"].as_str().unwrap(),
+                message["content"].as_str().unwrap()
+            ));
+        }
+        out.push_str("<|im_start|>assistant\n<think>\n\n</think>\n\n");
+        out
+    }
+
+    fn delimited(overflow_tokens: usize) -> Fake {
+        let mut server = fake(
+            "p00",
+            vec![
+                Script::FetchWiki,
+                Script::StanceBlue,
+                Script::Argue,
+                Script::VoteBlue,
+            ],
+        );
+        server.delimiters = true;
+        *server.overflow_tokens.lock().unwrap() = overflow_tokens;
+        server
+    }
+
+    fn prompt_tokens(body: &Value) -> Vec<i32> {
+        serde_json::from_value(body["prompt"].clone()).unwrap()
+    }
+
+    fn research_renders(requests: &[(String, Value)]) -> usize {
+        requests
+            .iter()
+            .filter(|(path, body)| {
+                path == "/apply-template" && !body.to_string().contains("planetarium-turn-probe")
+            })
+            .count()
+    }
+
+    fn probe_renders(requests: &[(String, Value)]) -> usize {
+        requests
+            .iter()
+            .filter(|(path, body)| {
+                path == "/apply-template" && body.to_string().contains("planetarium-turn-probe")
+            })
+            .count()
+    }
+
+    fn continuation_suffixes(requests: &[(String, Value)]) -> Vec<Value> {
+        requests
+            .iter()
+            .filter(|(path, _)| path == "/tokenize")
+            .filter_map(|(_, body)| body["content"].as_str())
+            .filter(|content| content.starts_with("<|im_end|>") && content.contains("Tool result:"))
+            .map(|content| {
+                content
+                    .lines()
+                    .find_map(|line| {
+                        let line = line.trim();
+                        line.starts_with('{')
+                            .then(|| serde_json::from_str::<Value>(line).ok())
+                            .flatten()
+                    })
+                    .unwrap_or_else(|| panic!("suffix missing in {content}"))
+            })
+            .collect()
+    }
+
+    fn extends_slot(requests: &[(String, Value)], generated: &[Vec<i32>], index: usize) -> bool {
+        let prompts: Vec<Vec<i32>> = requests
+            .iter()
+            .filter(|(path, _)| path == "/completion")
+            .map(|(_, body)| prompt_tokens(body))
+            .collect();
+        let mut expected = prompts[index - 1].clone();
+        expected.extend(&generated[index - 1]);
+        prompts[index].starts_with(&expected)
+    }
+
+    async fn run_delimited(continuation: bool, overflow_tokens: usize) -> (Colour, Fake) {
+        let dir = tempfile::tempdir().unwrap();
+        let book = Book::open(ledger_config(&dir.path().join("p00.redb"), "p00", None))
+            .await
+            .unwrap();
+        let source = FixedSource {
+            calls: Arc::new(AtomicUsize::new(0)),
+        };
+        let server = delimited(overflow_tokens);
+        let (url, task) = serve(server.clone()).await;
+        let colour = activate(
+            &book,
+            &model_with(&url, 16_384, 128),
+            &source,
+            "p00",
+            day(),
+            DayClock {
+                real_start_ms: day().open_ms(),
+                sim_start_ms: day().open_ms(),
+                speed: 0,
+            },
+            Limits {
+                max_steps: 8,
+                output_tokens: 64,
+                continuation,
+            },
+            "act-continue",
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap();
+        task.abort();
+        (colour, server)
+    }
+
+    #[tokio::test]
+    async fn continued_turn_extends_the_previous_prompt_and_carries_the_vote_gate() {
+        let (colour, server) = run_delimited(true, 0).await;
+        assert_eq!(colour, Colour::Blue);
+        let requests = server.requests.lock().unwrap().clone();
+        let generated = server.generated.lock().unwrap().clone();
+        assert_eq!(probe_renders(&requests), 2);
+        assert_eq!(research_renders(&requests), 1);
+        assert_eq!(generated.len(), 4);
+        for index in 1..4 {
+            assert!(
+                extends_slot(&requests, &generated, index),
+                "step {index} must extend the previous prompt and its generated tokens"
+            );
+        }
+        let completions: Vec<_> = requests
+            .iter()
+            .filter(|(path, _)| path == "/completion")
+            .collect();
+        for (_, body) in &completions {
+            assert_eq!(
+                body["message_delimiters"],
+                json!([{"role":"user","delimiter":"<|im_end|>\n<|im_start|>user\n"}])
+            );
+        }
+        assert_schemas(&requests, "p00", &[None, None, None, Some(&[Colour::Blue])]);
+        let suffixes = continuation_suffixes(&requests);
+        assert_eq!(suffixes.len(), 3);
+        let time = format!("{} UTC", &crate::day::utc_time(day().open_ms())[..5]);
+        assert_eq!(suffixes[1]["may_vote"], false);
+        assert!(
+            suffixes[1]["before_vote"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("argue"))
+        );
+        assert_eq!(suffixes[2]["may_vote"], true);
+        assert_eq!(suffixes[2]["before_vote"], json!([]));
+        assert_eq!(suffixes[2]["your_stance"]["prefer"], json!(["blue"]));
+        assert_eq!(suffixes[2]["fetches_left"], 2);
+        assert_eq!(suffixes[2]["time"], time);
+        for suffix in &suffixes {
+            assert!(suffix.get("fetches_left").is_some());
+            assert!(suffix.get("may_vote").is_some());
+            assert!(suffix.get("before_vote").is_some());
+            assert!(suffix.get("your_stance").is_some());
+            assert!(suffix.get("time").is_some());
+        }
+
+        let (off, off_server) = run_delimited(false, 0).await;
+        assert_eq!(off, Colour::Blue);
+        let off_requests = off_server.requests.lock().unwrap().clone();
+        let off_generated = off_server.generated.lock().unwrap().clone();
+        assert_eq!(probe_renders(&off_requests), 0);
+        assert_eq!(research_renders(&off_requests), 4);
+        for index in 1..4 {
+            assert!(
+                !extends_slot(&off_requests, &off_generated, index),
+                "step {index} must re-render when continuation is off"
+            );
+        }
+        assert_schemas(
+            &off_requests,
+            "p00",
+            &[None, None, None, Some(&[Colour::Blue])],
+        );
+    }
+
+    #[tokio::test]
+    async fn an_over_long_continuation_renders_again_and_still_votes() {
+        let (colour, server) = run_delimited(true, 16_384).await;
+        assert_eq!(colour, Colour::Blue);
+        let requests = server.requests.lock().unwrap().clone();
+        let generated = server.generated.lock().unwrap().clone();
+        assert_eq!(generated.len(), 4);
+        assert_eq!(probe_renders(&requests), 2);
+        // The first continuation does not fit. One fresh render, then the slot extends again.
+        assert_eq!(research_renders(&requests), 2);
+        assert!(!extends_slot(&requests, &generated, 1));
+        assert!(extends_slot(&requests, &generated, 2));
+        assert!(extends_slot(&requests, &generated, 3));
+        let suffixes = continuation_suffixes(&requests);
+        assert_eq!(suffixes[2]["may_vote"], true);
+    }
+
+    #[tokio::test]
+    async fn a_server_without_delimiters_still_completes_when_continuation_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = open_book(dir.path(), "p00.redb", "p00").await;
+        let source = FixedSource {
+            calls: Arc::new(AtomicUsize::new(0)),
+        };
+        let server = fake(
+            "p00",
+            vec![
+                Script::FetchWiki,
+                Script::StanceBlue,
+                Script::Argue,
+                Script::VoteBlue,
+            ],
+        );
+        let (url, task) = serve(server.clone()).await;
+        let colour = activate(
+            &book,
+            &model(&url),
+            &source,
+            "p00",
+            day(),
+            clock(),
+            Limits {
+                max_steps: 8,
+                output_tokens: 64,
+                continuation: true,
+            },
+            "act-no-delimiters",
+            &mut Vec::new(),
+        )
+        .await
+        .unwrap();
+        task.abort();
+        assert_eq!(colour, Colour::Blue);
+        let requests = server.requests.lock().unwrap().clone();
+        assert_eq!(probe_renders(&requests), 2);
+        assert!(
+            requests
+                .iter()
+                .filter(|(path, _)| path == "/completion")
+                .all(|(_, body)| body["message_delimiters"].as_array().unwrap().is_empty())
+        );
+        assert_schemas(&requests, "p00", &[None, None, None, Some(&[Colour::Blue])]);
     }
 }
